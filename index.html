@@ -5,8 +5,8 @@
 <meta name="description" content="都営バスの実測位置をリアルタイムの公開データで表示する非公式マップ。系統・行先・車両から検索。">
 <title>都営バス現在地 | TOKYO BUS LIVE</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="./vendor/leaflet/leaflet.css"><link rel="stylesheet" href="./style.css">
-<script defer src="./vendor/leaflet/leaflet.js"></script><script type="module" src="./app.mjs"></script>
+<link rel="stylesheet" href="./vendor/leaflet/leaflet.css"><link rel="stylesheet" href="./vendor/markercluster/MarkerCluster.css"><link rel="stylesheet" href="./style.css?v=location">
+<script defer src="./vendor/leaflet/leaflet.js"></script><script defer src="./vendor/markercluster/leaflet.markercluster.js"></script><script type="module" src="./app.mjs?v=location"></script>
 </head>
 <body>
 <a class="skip" href="#filters">検索に移動</a>
@@ -23,12 +23,14 @@
   <section class="workspace" aria-label="バス位置マップと一覧">
     <div class="controls" id="filters">
       <label for="query"><span>系統・行先・車両ID</span><input type="search" id="query" placeholder="例：都01、渋谷、D921" autocomplete="off"></label>
+      <button id="locate" class="locate" type="button"><span aria-hidden="true">⊕</span> 現在地</button>
       <button id="fit" type="button">対象を地図に表示</button><button id="refresh" type="button">今すぐ更新</button>
     </div>
     <div class="map-block">
-      <div class="subhead"><h2>車両位置</h2><span>水色：直近 ／ 破線：古い・時刻不明</span></div>
+      <div class="subhead"><h2>車両位置</h2><label class="basemap-picker" for="basemap">背景 <select id="basemap"><option value="std">標準地図</option><option value="pale">淡色地図</option></select></label></div>
+      <p class="geo-status" id="geo-status" role="status" hidden></p>
       <div id="map" aria-label="都営バスの位置を示す地図"></div>
-      <div class="map-bottom" id="map-note">ピンを選ぶと系統・行先・車両の測位時刻を表示します。</div>
+      <div class="map-bottom"><ul class="map-legend" aria-label="地図の凡例"><li><i class="key-fleet"></i>まとまった台数</li><li><i class="key-bus"></i>車両</li><li><i class="key-stale"></i>古い・時刻不明</li><li><i class="key-here"></i>現在地</li></ul><div id="map-note">数字を押すと拡大、車両を押すと詳細を表示。</div></div>
     </div>
     <aside aria-labelledby="list-title" class="side">
       <div class="subhead"><h2 id="list-title">車両一覧</h2><span id="list-count">—</span></div>
@@ -38,7 +40,7 @@
   </section>
   <footer>
     <p>出典：東京都交通局・公共交通オープンデータ協議会の <a href="https://ckan.odpt.org/dataset/b_bus_gtfs_rt-toei">都営バス車両位置</a>／<a href="https://ckan.odpt.org/dataset/b_bus_gtfs_jp-toei">系統・行先・停留所（GTFS）</a>、<a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>。データを地図表示向けに抽出・加工。<a href="https://maps.gsi.go.jp/development/ichiran.html">地図：国土地理院</a>。</p>
-    <p>非公式アプリです。未配信の車両は表示されません。車両位置が3分以上前の場合は古い表示にし、10分を超える位置は地図から外します。配信時刻と車両ごとの測位時刻は異なります。到着時刻や遅延は予測しません。</p>
+    <p>非公式アプリです。未配信の車両は表示されません。車両位置が3分以上前の場合は古い表示にし、10分を超える位置は地図から外します。配信時刻と車両ごとの測位時刻は異なります。到着時刻や遅延は予測しません。現在地はボタンを押して許可したときに一度だけ使い、保存しません。</p>
   </footer>
 </main>
 <noscript><p>車両位置の表示にはJavaScriptが必要です。</p></noscript>

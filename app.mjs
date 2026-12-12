@@ -4,12 +4,24 @@ const $=id=>document.getElementById(id);
 const L=window.L;
 const map=L.map('map',{zoomControl:false,preferCanvas:true,worldCopyJump:false,fadeAnimation:false}).setView([35.694,139.760],12);
 L.control.zoom({position:'topleft',zoomInTitle:'拡大',zoomOutTitle:'縮小'}).addTo(map);
-const tiles=L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png',{
+const tileURL=type=>'https://cyberjapandata.gsi.go.jp/xyz/'+type+'/{z}/{x}/{y}.png';
+const legendMessage='数字を押すと拡大、車両を押すと詳細を表示。';
+const tiles=L.tileLayer(tileURL('std'),{
   minZoom:5,maxZoom:19,maxNativeZoom:18,attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html">国土地理院</a>'
 }).addTo(map);
 let tileWarn=false;
-tiles.on('tileerror',()=>{tileWarn=true;$('map-note').textContent='背景地図を一部読み込めません。車両一覧から位置と測位時刻は確認できます。';});
-tiles.on('loading',()=>{tileWarn=false;});tiles.on('load',()=>{if(!tileWarn)$('map-note').textContent='ピンを選ぶと系統・行先・車両の測位時刻を表示します。';});
+tiles.on('tileerror',()=>{tileWarn=true;$('map-note').textContent='背景地図を一部読み込めません。';});
+tiles.on('loading',()=>{tileWarn=false;});tiles.on('load',()=>{if(!tileWarn)$('map-note').textContent=legendMessage;});
+$('basemap').onchange=e=>{const type=e.target.value==='pale'?'pale':'std';$('map-note').textContent=legendMessage;tiles.setUrl(tileURL(type));};
+const clusters=L.markerClusterGroup({
+  maxClusterRadius:zoom=>zoom<=12?56:zoom<=14?39:26,
+  showCoverageOnHover:false,animate:false,animateAddingMarkers:false,spiderfyDistanceMultiplier:1.45,
+  iconCreateFunction(cluster){
+    const count=cluster.getChildCount(), span=create('span',String(count)), size=count>=50?41:count>=10?36:30;
+    return L.divIcon({html:span,className:'fleet-cluster',iconSize:[size,size]});
+  }
+}).addTo(map);
+clusters.on('clusterclick',e=>e.layer.getElement()?.setAttribute('aria-label',e.layer.getChildCount()+'台のグループ'));
 const fmt=new Intl.NumberFormat('ja-JP');
 const clock=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',hourCycle:'h23',hour:'2-digit',minute:'2-digit',second:'2-digit'});
 const date=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',hourCycle:'h23',hour:'2-digit',minute:'2-digit',second:'2-digit'});
@@ -58,7 +70,7 @@ function select(id,{center=false}={}){
     map.setView(latlng,Math.max(map.getZoom(),15),{animate:!reduce.matches});
     if(matchMedia('(max-width:710px)').matches)$('map').scrollIntoView({block:'nearest',behavior:reduce.matches?'instant':'smooth'});
   }
-  entry.marker.openPopup();
+  clusters.zoomToShowLayer(entry.marker,()=>{if(markers.get(id)===entry && picked===id)entry.marker.openPopup();});
 }
 function style(entry){
   const e=entry.marker.getElement(); if(!e)return;
@@ -68,18 +80,21 @@ function style(entry){
 }
 function syncMarkers(){
   const keep=new Set(visible.map(x=>x.v.id));
-  for(const [id,ent] of markers)if(!keep.has(id)){ent.marker.remove();markers.delete(id);if(picked===id)picked=null;}
+  for(const [id,ent] of markers)if(!keep.has(id)){clusters.removeLayer(ent.marker);markers.delete(id);if(picked===id)picked=null;}
   for(const record of visible){
     const {v}=record;
     let ent=markers.get(v.id);
     const [styleIcon,text]=icon(record);
     if(!ent){
-      const marker=L.marker([v.lat,v.lng],{icon:styleIcon,title:v.id,keyboard:true,riseOnHover:true}).addTo(map);
+      const marker=L.marker([v.lat,v.lng],{icon:styleIcon,title:v.id,keyboard:true,riseOnHover:true});
       ent={marker,record,text};markers.set(v.id,ent);
+      marker.on('add',()=>style(ent));
       marker.bindPopup(()=>detail(ent.record),{maxWidth:255,autoPanPadding:[18,18]});
       marker.on('click',()=>{picked=v.id;for(const e of markers.values())style(e);for(const b of $('vehicles').querySelectorAll('button'))b.setAttribute('aria-current',String(b.dataset.id===v.id));});
+      clusters.addLayer(marker);
     }else{
-      ent.record=record;ent.marker.setLatLng([v.lat,v.lng]);
+      if(ent.record.v.lat!==v.lat||ent.record.v.lng!==v.lng)ent.marker.setLatLng([v.lat,v.lng]);
+      ent.record=record;
       if(ent.text!==text){ent.marker.setIcon(styleIcon);ent.text=text;}
       if(ent.marker.isPopupOpen())ent.marker.setPopupContent(()=>detail(ent.record));
     }
@@ -169,6 +184,33 @@ byBounds.onchange=()=>{cap=45;renderList();};
 $('more').onclick=()=>{cap+=45;renderList();};
 map.on('moveend',renderList);
 map.on('zoomend',syncMarkers);
+const locationLayer=L.layerGroup().addTo(map);
+const locButton=$('locate'), geoStatus=$('geo-status');
+function geoMessage(message,isError=false){geoStatus.hidden=false;geoStatus.textContent=message;geoStatus.dataset.error=String(isError);}
+locButton.onclick=()=>{
+  if(!navigator.geolocation){geoMessage('このブラウザは現在地の取得に対応していません。',true);return;}
+  locButton.disabled=true; geoMessage('現在地を取得中…');
+  const fail=error=>{
+    locButton.disabled=false;
+    const reason=error.code===1?'現在地が許可されていません。ブラウザのサイト設定で位置情報を許可してください。':error.code===3?'測位がタイムアウトしました。電波のよい場所で再度お試しください。':'現在地を取得できませんでした。端末の位置情報設定をご確認ください。';
+    geoMessage(reason,true);
+  };
+  navigator.geolocation.getCurrentPosition(({coords})=>{
+    locButton.disabled=false;
+    const {latitude:lat,longitude:lng,accuracy}=coords;
+    if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180){fail({code:2});return;}
+    const ll=[lat,lng], precise=Number.isFinite(accuracy)&&accuracy>0;
+    locationLayer.clearLayers();
+    if(precise)L.circle(ll,{radius:accuracy,color:'#0861de',weight:2,fillOpacity:.12,dashArray:'5 5',interactive:false}).addTo(locationLayer);
+    const icon=L.divIcon({className:'here-marker',iconSize:[22,22],iconAnchor:[11,11]});
+    const here=L.marker(ll,{icon,zIndexOffset:1200,title:'現在地',alt:'現在地'}).addTo(locationLayer);
+    here.getElement()?.setAttribute('aria-label','現在地');
+    const detail=precise?'現在地（精度 約'+fmt.format(Math.ceil(accuracy))+' m）':'現在地（精度不明）';
+    const zoom=!precise?14:accuracy<=200?16:accuracy<=900?14:12;
+    map.setView(ll,zoom,{animate:!reduce.matches});
+    geoMessage(detail+(precise?'。点線の円は測位の目安です。':'。青い点で表示。'));
+  },fail,{enableHighAccuracy:true,timeout:12000,maximumAge:0});
+};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)clearTimeout(timer);else{render();refresh();}});
 window.addEventListener('online',refresh);
 setInterval(()=>{if(!document.hidden&&feed)render();},15000);
